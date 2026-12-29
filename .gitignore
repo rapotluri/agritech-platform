@@ -32,6 +32,10 @@ backend/~$KampongSpeu_climate_data.xlsx
 !Takeo.xlsx
 !TbongKhmum.xlsx
 backend/api/g_credentials.json
-/.cursor
+/.cursor/*
+!/.cursor/environment.json
+!/.cursor/cloud/
 *.md
+!/AGENTS.md
+/.venv/
 run_commands.txt
