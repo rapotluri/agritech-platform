@@ -1,0 +1,18 @@
+{
+  "install": "bash .cursor/cloud/install.sh",
+  "start": "bash .cursor/cloud/start.sh",
+  "terminals": [
+    {
+      "name": "Backend",
+      "command": "cd backend && ../.venv/bin/python -m uvicorn main:app --reload --port 8000"
+    },
+    {
+      "name": "Celery",
+      "command": "cd backend && ../.venv/bin/celery -A celery_worker.celery_app worker --loglevel=INFO --pool=solo"
+    },
+    {
+      "name": "Frontend",
+      "command": "cd frontend && npm run dev -- -p 3000"
+    }
+  ]
+}
