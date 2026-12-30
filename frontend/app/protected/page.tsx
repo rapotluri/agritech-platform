@@ -13,7 +13,7 @@ export default async function ProtectedPage() {
     return redirect("/sign-in");
   }
 
-  // Let middleware and layout handle routing based on NDA status
-  // This page will never actually render - it's just a routing hub
-  return null;
+  // Redirect authenticated users to the operations dashboard.
+  // Middleware and the protected layout enforce the NDA check.
+  return redirect("/protected/operations-dashboard");
 }
