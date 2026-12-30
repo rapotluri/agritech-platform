@@ -280,6 +280,9 @@ export function ClaimEvaluatePanel({
         "This product has no coverage dates set. Update the product, or use Enter terms manually."
       )
     }
+    if (selectedProduct.triggers?.productType === "area_yield" || selectedProduct.data_type?.includes("yield")) {
+      throw new Error("Area-yield products are settled from the measured unit yield, not from weather claims.")
+    }
     const termsheet = productTermsheet || mapProductToClaimTermsheet(selectedProduct)
     if (!termsheet.periods.length) {
       throw new Error("This product has no coverage terms to check")
@@ -764,7 +767,7 @@ export function ClaimEvaluatePanel({
                     <SelectValue placeholder="Select a product" />
                   </SelectTrigger>
                   <SelectContent className="max-w-[min(100vw-2rem,36rem)]">
-                    {products.map((p) => (
+                    {products.filter((p) => p.triggers?.productType !== "area_yield" && !p.data_type?.includes("yield")).map((p) => (
                       <SelectItem key={p.id} value={p.id} className="whitespace-normal">
                         {formatProductClaimSelectLabel(p)}
                       </SelectItem>

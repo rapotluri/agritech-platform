@@ -35,6 +35,7 @@ import {
 import { toast } from "sonner"
 import Link from "next/link"
 import { ProductWithDetailedEnrollments } from "@/lib/database.types"
+import { isAreaYieldProduct } from "@/lib/yieldProduct"
 import { useUpdateProduct } from "@/lib/hooks"
 
 interface ProductHeaderProps {
@@ -74,7 +75,12 @@ export function ProductHeader({ product }: ProductHeaderProps) {
     toast.info("Archive functionality coming soon")
   }
 
+  const yieldProduct = isAreaYieldProduct(product)
   const handleAssign = () => {
+    if (yieldProduct) {
+      toast.info("Area-yield products are not enrolled through the weather assignment flow yet.")
+      return
+    }
     router.push(`/protected/operations-dashboard/products/${product.id}/assign`)
   }
 
@@ -218,9 +224,9 @@ export function ProductHeader({ product }: ProductHeaderProps) {
 
         {/* Action Buttons */}
         <div className="flex items-center gap-3">
-          <Button onClick={handleAssign} className="bg-green-600 hover:bg-green-700">
+          <Button onClick={handleAssign} className="bg-green-600 hover:bg-green-700" disabled={yieldProduct}>
             <Users className="h-4 w-4 mr-2" />
-            Assign to Farmers
+            {yieldProduct ? "Enrollment coming later" : "Assign to Farmers"}
           </Button>
           
           <DropdownMenu>

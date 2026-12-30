@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator"
 import { AssignmentSteps } from "@/components/products/AssignmentSteps"
 import { AssignmentSummary } from "@/components/products/AssignmentSummary"
 import { useProduct } from "@/lib/hooks"
+import { isAreaYieldProduct } from "@/lib/yieldProduct"
 import { ChevronLeft } from "lucide-react"
 import Link from "next/link"
 import { 
@@ -92,6 +93,20 @@ export default function ProductAssignmentPage() {
           <div className="h-4 bg-gray-200 rounded w-1/2 mb-6"></div>
           <div className="h-64 bg-gray-200 rounded"></div>
         </div>
+      </div>
+    )
+  }
+
+  if (product && isAreaYieldProduct(product)) {
+    return (
+      <div className="container mx-auto p-6">
+        <h1 className="text-2xl font-bold text-gray-900 mb-3">Enrollment is not available yet</h1>
+        <p className="text-gray-600 mb-4">
+          Area-yield products are priced per insurance unit. Farmer assignment will be added with settlement.
+        </p>
+        <Link href={`/protected/operations-dashboard/products/${product.id}`}>
+          <Button variant="outline">Back to product</Button>
+        </Link>
       </div>
     )
   }

@@ -159,10 +159,18 @@ export function getTermsheetDateWindow(
 export function mapProductToClaimTermsheet(product: {
   triggers?: any
   terms?: any
+  data_type?: string[]
   coverage_start_date?: string
   coverage_end_date?: string
 }): ClaimTermsheetInput {
   const triggers = product.triggers || {}
+  if (triggers.productType === "area_yield" || product.data_type?.includes("yield")) {
+    return {
+      periods: [],
+      sumInsured: Number(triggers.sumInsured) || 0,
+      coveragePeriods: [],
+    }
+  }
   const config = triggers.optimizationConfig || {}
   const periodsRaw = config.periods || []
   const coveragePeriods: Array<{

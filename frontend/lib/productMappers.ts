@@ -2,6 +2,7 @@
 
 import type { PremiumResponse } from '@/types/premium'
 import type { Product, CoveragePeriod, OptimizationResult } from '@/components/insure-smart/types'
+import type { TermsheetDetails, YieldPortfolio, YieldPriceOption } from '@/components/yield-insurance/types'
 
 /**
  * Maps Manual Builder form data and premium results to Product schema
@@ -218,6 +219,78 @@ export function mapInsureSmartToProduct(
     coverage_start_date: coverageStartDate,
     coverage_end_date: coverageEndDate,
     terms
+  }
+}
+
+export function mapYieldToProduct(input: {
+  details: TermsheetDetails
+  crop: string
+  season: string
+  farmingSystem: string
+  unit: string
+  yieldBasis: string
+  option: YieldPriceOption
+  portfolio: YieldPortfolio
+  status: 'draft' | 'live'
+}) {
+  const { details, option } = input
+  const triggers = {
+    productType: 'area_yield',
+    sumInsured: option.sum_insured || 0,
+    premiumRate: option.gross_premium_rate || 0,
+    premiumCost: option.premium_per_area || 0,
+    contract: {
+      crop: input.crop,
+      season: input.season,
+      farmingSystem: input.farmingSystem,
+      unit: input.unit,
+      unitLevel: details.unitLevel,
+      yieldBasis: input.yieldBasis,
+      referenceYield: option.reference_yield,
+      referenceMethod: option.reference_method,
+      coverage: option.coverage,
+      triggerYield: option.trigger_yield,
+      exitYield: option.exit_yield,
+      exitLevel: option.exit_level,
+      currency: details.currency,
+      areaUnit: details.areaUnit,
+      measurementMethod: details.measurementMethod,
+      fallback: details.fallback,
+      salesCutoff: details.salesCutoff,
+      settlementDate: details.settlementDate,
+      coveredPerils: details.coveredPerils,
+      exclusions: details.exclusions,
+      indicative: Boolean(option.indicative),
+    },
+  }
+
+  const terms = {
+    productType: 'area_yield',
+    premiumRate: option.gross_premium_rate || 0,
+    premiumCost: option.premium_per_area || 0,
+    engineVersion: input.portfolio.engine_version,
+    assumptions: input.portfolio.assumptions,
+    pricing: option,
+    termsheet: details,
+    notes: details.notes,
+  }
+
+  return {
+    name: details.productName,
+    crop: input.crop,
+    data_type: ['yield'],
+    region: {
+      province: input.unit,
+      district: '',
+      commune: '',
+      unit: input.unit,
+      unitLevel: details.unitLevel,
+    },
+    status: input.status,
+    triggers,
+    coverage_start_date: details.coverageStart,
+    coverage_end_date: details.coverageEnd,
+    terms,
   }
 }
 

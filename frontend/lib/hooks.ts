@@ -407,6 +407,7 @@ export function useCreateProduct() {
       name: string
       crop?: string
       region: any
+      data_type?: string[]
       status: 'draft' | 'live'
       triggers: any
       coverage_start_date: string

@@ -379,7 +379,7 @@ export class ProductsService {
   static async getProducts() {
     const { data, error } = await supabase
       .from('products')
-      .select('id, name, crop, status, region, coverage_start_date, coverage_end_date')
+      .select('id, name, crop, status, region, coverage_start_date, coverage_end_date, triggers, data_type')
       .eq('status', 'live')
       .order('name', { ascending: true })
 
