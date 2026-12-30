@@ -491,6 +491,11 @@ export default function YieldInsuranceWizard() {
                   </tbody>
                 </table>
               </div>
+              {portfolio.units.some((unit) => unit.options.some((option) => option.minimum_rate_binding)) && (
+                <p className="text-sm text-amber-700">
+                  Some rates sit on the minimum technical rate, so a higher coverage can show the same premium. The actuarial appendix lists the unrounded build-up.
+                </p>
+              )}
               <Button variant="outline" onClick={exportAppendix}>Download actuarial appendix</Button>
             </CardContent>
           </Card>
@@ -581,6 +586,8 @@ function ResultPanel({ unit, option, currency, areaUnit }: { unit: string; optio
         <CardTitle className="flex items-center gap-2">
           {unit} at {formatYieldPercent(option.coverage, 0)}
           {option.indicative && <Badge variant="outline">Indicative</Badge>}
+          {option.tier === "caution" && <Badge variant="outline">Use with caution</Badge>}
+          {option.minimum_rate_binding && <Badge variant="outline">Minimum rate</Badge>}
         </CardTitle>
         <CardDescription>
           Reference yield {formatYieldNumber(option.reference_yield)} · trigger {formatYieldNumber(option.trigger_yield)} · {option.n} years
@@ -681,6 +688,7 @@ function TermSheetPreview({
         <h2 className="text-3xl font-bold">AREA YIELD INSURANCE</h2>
         <p className="text-xl text-gray-700">TERM SHEET</p>
         {option.indicative && <p className="mt-2 font-semibold text-amber-700">Indicative — not a binding quote</p>}
+        {option.tier === "caution" && <p className="mt-2 font-semibold text-amber-700">Priced from 10 to 14 years of history. Use with caution.</p>}
       </div>
       <div className="grid gap-6 md:grid-cols-2 text-sm">
         <Info label="Product" value={details.productName} />
