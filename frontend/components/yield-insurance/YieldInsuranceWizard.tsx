@@ -56,7 +56,8 @@ export default function YieldInsuranceWizard() {
   const [season, setSeason] = useState("")
   const [farmingSystem, setFarmingSystem] = useState("")
   const [units, setUnits] = useState<string[]>([])
-  const [coverage, setCoverage] = useState(0.8)
+  const [coverage, setCoverage] = useState<number | null>(null)
+  const [quoteChosen, setQuoteChosen] = useState(false)
   const [sumInsured, setSumInsured] = useState("500")
   const [zeroConfirmed, setZeroConfirmed] = useState(false)
   const [portfolio, setPortfolio] = useState<YieldPortfolio | null>(null)
@@ -130,7 +131,8 @@ export default function YieldInsuranceWizard() {
 
   const selectedOption = useMemo(() => {
     const unit = portfolio?.units.find((item) => item.unit === selectedUnit)
-    return unit?.options.find((item) => item.coverage === coverage) || unit?.options[0] || null
+    if (!coverage) return unit?.options[0] || null
+    return unit?.options.find((item) => item.coverage === coverage) || null
   }, [portfolio, selectedUnit, coverage])
 
   const downloadTemplate = async () => {
@@ -191,7 +193,9 @@ export default function YieldInsuranceWizard() {
       })
       const data = response.data as YieldPortfolio
       setPortfolio(data)
-      setSelectedUnit(data.units[0]?.unit || "")
+      setSelectedUnit("")
+      setCoverage(null)
+      setQuoteChosen(false)
       setDetails((current) => ({
         ...current,
         unitLevel: placeLabel,
@@ -293,7 +297,7 @@ export default function YieldInsuranceWizard() {
         <Card>
           <CardHeader>
             <CardTitle>Choose the cover</CardTitle>
-            <CardDescription>Pick the crop, season, {placeLabel.toLowerCase()}, coverage, and sum insured.</CardDescription>
+            <CardDescription>Pick the crop, season, {placeLabel.toLowerCase()}, and sum insured. You will choose the coverage after seeing the prices.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-4 md:grid-cols-3">
@@ -317,16 +321,6 @@ export default function YieldInsuranceWizard() {
                   </Select>
                 </Field>
               )}
-              <Field label="Coverage" help={TERM_HELP.coverage}>
-                <Select value={String(coverage)} onValueChange={(value) => setCoverage(Number(value))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="0.7">70%</SelectItem>
-                    <SelectItem value="0.8">80%</SelectItem>
-                    <SelectItem value="0.9">90%</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
               <Field label={`Sum insured per ${details.areaUnit}`} help={TERM_HELP.sumInsured}>
                 <Input value={sumInsured} onChange={(event) => setSumInsured(event.target.value)} />
               </Field>
@@ -368,7 +362,9 @@ export default function YieldInsuranceWizard() {
           <Card>
             <CardHeader>
               <CardTitle>Price</CardTitle>
-              <CardDescription>Choose {placeLabel === "Area" ? "an area" : "a province"} to continue. Other coverage levels are shown for comparison.</CardDescription>
+              <CardDescription>
+                Click a premium to choose the {placeLabel.toLowerCase()} and coverage for the term sheet.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="overflow-auto">
@@ -376,32 +372,57 @@ export default function YieldInsuranceWizard() {
                   <thead>
                     <tr className="text-left text-gray-500">
                       <th className="py-2 pr-4">{placeLabel}</th>
-                      <th className="py-2 pr-4">Status</th>
-                      <th className="py-2 pr-4">70%</th>
-                      <th className="py-2 pr-4">80%</th>
-                      <th className="py-2 pr-4">90%</th>
+                      <th className="px-2 py-2">70% coverage</th>
+                      <th className="px-2 py-2">80% coverage</th>
+                      <th className="px-2 py-2">90% coverage</th>
                     </tr>
                   </thead>
                   <tbody>
                     {portfolio.units.map((unit) => {
-                      const chosen = unit.options.find((item) => item.coverage === coverage)
+                      const quotable = unit.options.some((item) => item.status === "priced")
                       return (
                         <tr key={unit.unit} className="border-t">
-                          <td className="py-2 pr-4">
-                            <button className="font-medium text-green-700" onClick={() => setSelectedUnit(unit.unit)}>
+                          <td className="py-3 pr-4 align-middle">
+                            <button
+                              className="font-medium text-gray-900"
+                              onClick={() => {
+                                setSelectedUnit(unit.unit)
+                                setCoverage(null)
+                                setQuoteChosen(false)
+                              }}
+                            >
                               {unit.unit}
                             </button>
+                            {!quotable && <p className="text-xs text-amber-700">Cannot quote</p>}
                           </td>
-                          <td className="py-2 pr-4">{chosen?.status === "priced" ? "Quoted" : "Cannot quote"}</td>
                           {[0.7, 0.8, 0.9].map((level) => {
                             const option = unit.options.find((item) => item.coverage === level)
+                            const selected = quoteChosen && selectedUnit === unit.unit && coverage === level
                             return (
-                              <td key={level} className="py-2 pr-4">
+                              <td key={level} className="px-2 py-2">
                                 {option?.status === "priced" ? (
-                                  <button onClick={() => { setSelectedUnit(unit.unit); setCoverage(level) }}>
-                                    {details.currency} {formatYieldNumber(option.premium_per_area)}
+                                  <button
+                                    type="button"
+                                    aria-pressed={selected}
+                                    onClick={() => {
+                                      setSelectedUnit(unit.unit)
+                                      setCoverage(level)
+                                      setQuoteChosen(true)
+                                    }}
+                                    className={`w-full rounded-md border px-3 py-3 text-left ${
+                                      selected
+                                        ? "border-green-600 bg-green-50 font-semibold text-green-800"
+                                        : "border-gray-200 bg-white hover:border-green-400"
+                                    }`}
+                                  >
+                                    <span className="block">{details.currency} {formatYieldNumber(option.premium_per_area)}</span>
+                                    <span className="block text-xs font-normal text-gray-500">
+                                      {selected ? "Selected" : "Select"}
+                                    </span>
                                   </button>
-                                ) : "—"}
+                                ) : (
+                                  <span className="text-gray-400">—</span>
+                                )}
                               </td>
                             )
                           })}
@@ -411,11 +432,19 @@ export default function YieldInsuranceWizard() {
                   </tbody>
                 </table>
               </div>
+              {quoteChosen && selectedUnit && coverage && (
+                <p className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">
+                  Selected: {selectedUnit}, {formatYieldPercent(coverage, 0)} coverage
+                </p>
+              )}
+              {!quoteChosen && (
+                <p className="text-sm text-gray-600">No premium selected yet.</p>
+              )}
               <Button variant="outline" onClick={exportAppendix}>Download calculation details</Button>
             </CardContent>
           </Card>
 
-          {selectedOption && (
+          {selectedOption && (quoteChosen || selectedOption.status !== "priced") && (
             <ResultPanel
               unit={selectedUnit}
               placeLabel={placeLabel}
@@ -429,7 +458,7 @@ export default function YieldInsuranceWizard() {
             <Button variant="outline" onClick={() => setStep(2)}>Back</Button>
             <Button
               className="bg-green-600 hover:bg-green-700"
-              disabled={!selectedOption || selectedOption.status !== "priced"}
+              disabled={!quoteChosen || !selectedOption || selectedOption.status !== "priced"}
               onClick={() => setStep(4)}
             >
               Continue to term sheet
