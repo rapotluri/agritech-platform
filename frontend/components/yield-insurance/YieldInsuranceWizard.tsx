@@ -56,12 +56,11 @@ export default function YieldInsuranceWizard() {
   const [season, setSeason] = useState("")
   const [farmingSystem, setFarmingSystem] = useState("")
   const [units, setUnits] = useState<string[]>([])
-  const [coverage, setCoverage] = useState<number | null>(null)
-  const [quoteChosen, setQuoteChosen] = useState(false)
+  const [selectedQuotes, setSelectedQuotes] = useState<{ unit: string; coverage: number }[]>([])
+  const [previewUnit, setPreviewUnit] = useState("")
   const [sumInsured, setSumInsured] = useState("500")
   const [zeroConfirmed, setZeroConfirmed] = useState(false)
   const [portfolio, setPortfolio] = useState<YieldPortfolio | null>(null)
-  const [selectedUnit, setSelectedUnit] = useState("")
   const [busy, setBusy] = useState(false)
   const [details, setDetails] = useState<TermsheetDetails>({
     productName: "",
@@ -129,11 +128,19 @@ export default function YieldInsuranceWizard() {
     ? "Province"
     : "Area"
 
-  const selectedOption = useMemo(() => {
-    const unit = portfolio?.units.find((item) => item.unit === selectedUnit)
-    if (!coverage) return unit?.options[0] || null
-    return unit?.options.find((item) => item.coverage === coverage) || null
-  }, [portfolio, selectedUnit, coverage])
+  const selectedOptions = useMemo(() => {
+    if (!portfolio) return []
+    return selectedQuotes.flatMap((quote) => {
+      const unit = portfolio.units.find((item) => item.unit === quote.unit)
+      const option = unit?.options.find((item) => item.coverage === quote.coverage && item.status === "priced")
+      return option ? [{ unit: quote.unit, option }] : []
+    })
+  }, [portfolio, selectedQuotes])
+
+  const previewOption = useMemo(() => {
+    const unit = portfolio?.units.find((item) => item.unit === previewUnit)
+    return unit?.options.find((item) => item.status !== "priced") || null
+  }, [portfolio, previewUnit])
 
   const downloadTemplate = async () => {
     const response = await apiClient.get("/api/yield-insurance/template", { responseType: "blob" })
@@ -193,9 +200,8 @@ export default function YieldInsuranceWizard() {
       })
       const data = response.data as YieldPortfolio
       setPortfolio(data)
-      setSelectedUnit("")
-      setCoverage(null)
-      setQuoteChosen(false)
+      setSelectedQuotes([])
+      setPreviewUnit("")
       setDetails((current) => ({
         ...current,
         unitLevel: placeLabel,
@@ -221,32 +227,50 @@ export default function YieldInsuranceWizard() {
   }
 
   const saveProduct = async (status: "draft" | "live") => {
-    if (!selectedOption || selectedOption.status !== "priced" || !portfolio) {
-      toast.error("Choose a quoted area before saving")
+    if (!selectedOptions.length || !portfolio) {
+      toast.error("Select at least one premium before saving")
       return
     }
-    const productData = mapYieldToProduct({
-      details,
-      crop,
-      season,
-      farmingSystem,
-      unit: selectedUnit,
-      yieldBasis,
-      option: selectedOption,
-      portfolio,
-      status,
+    const products = selectedOptions.map(({ unit, option }) => {
+      const coverageLabel = formatYieldPercent(option.coverage, 0)
+      const baseName = details.productName.trim() || `${crop} ${season} yield cover`
+      return mapYieldToProduct({
+        details: {
+          ...details,
+          productName: selectedOptions.length === 1 ? baseName : `${baseName} ${unit} ${coverageLabel}`,
+        },
+        crop,
+        season,
+        farmingSystem,
+        unit,
+        yieldBasis,
+        option,
+        portfolio,
+        status,
+      })
     })
-    const errors = validateProductData(productData)
+    const errors = products.flatMap((product) => validateProductData(product))
     if (errors.length) {
       toast.error(errors[0])
       return
     }
     try {
-      await createProduct.mutateAsync(productData)
+      for (const product of products) {
+        await createProduct.mutateAsync(product)
+      }
       router.push("/protected/operations-dashboard/products")
     } catch {
-      toast.error("Could not save the product")
+      toast.error("Could not save the products")
     }
+  }
+
+  const toggleQuote = (unit: string, coverage: number) => {
+    setPreviewUnit("")
+    setSelectedQuotes((current) => {
+      const exists = current.some((quote) => quote.unit === unit && quote.coverage === coverage)
+      if (exists) return current.filter((quote) => !(quote.unit === unit && quote.coverage === coverage))
+      return [...current, { unit, coverage }]
+    })
   }
 
   const fileSummary = parsed
@@ -363,7 +387,7 @@ export default function YieldInsuranceWizard() {
             <CardHeader>
               <CardTitle>Price</CardTitle>
               <CardDescription>
-                Click a premium to choose the {placeLabel.toLowerCase()} and coverage for the term sheet.
+                Click one or more premiums. Each selected {placeLabel.toLowerCase()} and coverage gets its own term sheet.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -385,11 +409,7 @@ export default function YieldInsuranceWizard() {
                           <td className="py-3 pr-4 align-middle">
                             <button
                               className="font-medium text-gray-900"
-                              onClick={() => {
-                                setSelectedUnit(unit.unit)
-                                setCoverage(null)
-                                setQuoteChosen(false)
-                              }}
+                              onClick={() => setPreviewUnit(unit.unit)}
                             >
                               {unit.unit}
                             </button>
@@ -397,18 +417,14 @@ export default function YieldInsuranceWizard() {
                           </td>
                           {[0.7, 0.8, 0.9].map((level) => {
                             const option = unit.options.find((item) => item.coverage === level)
-                            const selected = quoteChosen && selectedUnit === unit.unit && coverage === level
+                            const selected = selectedQuotes.some((quote) => quote.unit === unit.unit && quote.coverage === level)
                             return (
                               <td key={level} className="px-2 py-2">
                                 {option?.status === "priced" ? (
                                   <button
                                     type="button"
                                     aria-pressed={selected}
-                                    onClick={() => {
-                                      setSelectedUnit(unit.unit)
-                                      setCoverage(level)
-                                      setQuoteChosen(true)
-                                    }}
+                                    onClick={() => toggleQuote(unit.unit, level)}
                                     className={`w-full rounded-md border px-3 py-3 text-left ${
                                       selected
                                         ? "border-green-600 bg-green-50 font-semibold text-green-800"
@@ -432,47 +448,60 @@ export default function YieldInsuranceWizard() {
                   </tbody>
                 </table>
               </div>
-              {quoteChosen && selectedUnit && coverage && (
+              {selectedQuotes.length > 0 ? (
                 <p className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">
-                  Selected: {selectedUnit}, {formatYieldPercent(coverage, 0)} coverage
+                  {selectedQuotes.length} term sheet{selectedQuotes.length === 1 ? "" : "s"} selected:{" "}
+                  {selectedQuotes.map((quote) => `${quote.unit} ${formatYieldPercent(quote.coverage, 0)}`).join(", ")}
                 </p>
-              )}
-              {!quoteChosen && (
+              ) : (
                 <p className="text-sm text-gray-600">No premium selected yet.</p>
               )}
               <Button variant="outline" onClick={exportAppendix}>Download calculation details</Button>
             </CardContent>
           </Card>
 
-          {selectedOption && (quoteChosen || selectedOption.status !== "priced") && (
+          {previewOption && (
             <ResultPanel
-              unit={selectedUnit}
+              unit={previewUnit}
               placeLabel={placeLabel}
-              option={selectedOption}
+              option={previewOption}
               currency={details.currency}
               areaUnit={details.areaUnit}
             />
           )}
+          {selectedOptions.map(({ unit, option }) => (
+            <ResultPanel
+              key={`${unit}-${option.coverage}`}
+              unit={unit}
+              placeLabel={placeLabel}
+              option={option}
+              currency={details.currency}
+              areaUnit={details.areaUnit}
+            />
+          ))}
 
           <div className="flex gap-3">
             <Button variant="outline" onClick={() => setStep(2)}>Back</Button>
             <Button
               className="bg-green-600 hover:bg-green-700"
-              disabled={!quoteChosen || !selectedOption || selectedOption.status !== "priced"}
+              disabled={!selectedOptions.length}
               onClick={() => setStep(4)}
             >
-              Continue to term sheet
+              Continue to term sheets
             </Button>
           </div>
         </div>
       )}
 
-      {step === 4 && selectedOption && portfolio && (
+      {step === 4 && selectedOptions.length > 0 && portfolio && (
         <div className="space-y-4">
           <Card>
             <CardHeader>
               <CardTitle>Term sheet details</CardTitle>
-              <CardDescription>Add the insurer and the dates. The cover terms are filled in from the quote.</CardDescription>
+              <CardDescription>
+                Add the insurer and the dates. A separate term sheet is created for each selected area and coverage.
+                {selectedOptions.length > 1 ? " Saved product names include the area and coverage." : ""}
+              </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
               <Field label="Product name"><Input value={details.productName} onChange={(event) => setDetails({ ...details, productName: event.target.value })} /></Field>
@@ -484,14 +513,24 @@ export default function YieldInsuranceWizard() {
             </CardContent>
           </Card>
 
-          <TermSheetPreview
-            details={details}
-            crop={crop}
-            season={season}
-            unit={selectedUnit}
-            placeLabel={placeLabel}
-            option={selectedOption}
-          />
+          <div id="yield-term-sheet" className="space-y-6">
+            {selectedOptions.map(({ unit, option }) => (
+              <TermSheetPreview
+                key={`${unit}-${option.coverage}`}
+                details={{
+                  ...details,
+                  productName: selectedOptions.length === 1
+                    ? details.productName
+                    : `${details.productName || `${crop} ${season} yield cover`} ${unit} ${formatYieldPercent(option.coverage, 0)}`,
+                }}
+                crop={crop}
+                season={season}
+                unit={unit}
+                placeLabel={placeLabel}
+                option={option}
+              />
+            ))}
+          </div>
 
           <div className="flex flex-wrap gap-3">
             <Button variant="outline" onClick={() => setStep(3)}>Back</Button>
@@ -624,7 +663,7 @@ function TermSheetPreview({
   const note = historyNote(option)
 
   return (
-    <div id="yield-term-sheet" className="mx-auto max-w-4xl rounded-lg border bg-white p-8">
+    <div className="yield-term-sheet mx-auto max-w-4xl rounded-lg border bg-white p-8">
       <div className="mb-6 text-center">
         <h2 className="text-3xl font-bold">AREA YIELD INSURANCE</h2>
         <p className="text-xl text-gray-700">TERM SHEET</p>
