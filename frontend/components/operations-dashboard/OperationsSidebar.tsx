@@ -11,7 +11,8 @@ import {
   ShieldCheckIcon, 
   CloudIcon, 
   Cog6ToothIcon,
-  ChartBarIcon
+  ChartBarIcon,
+  ScaleIcon,
 } from "@heroicons/react/24/outline";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,7 @@ const navigationItems = [
   { name: "Claims", href: "/protected/operations-dashboard/claims", icon: ShieldCheckIcon },
   { name: "Weather", href: "/protected/weather", icon: CloudIcon },
   { name: "InsureSmart", href: "/protected/insure-smart", icon: ChartBarIcon },
+  { name: "Yield Insurance", href: "/protected/yield-insurance", icon: ScaleIcon },
   { name: "Settings", href: "/protected/operations-dashboard/settings", icon: Cog6ToothIcon },
 ];
 

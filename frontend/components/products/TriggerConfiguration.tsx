@@ -10,6 +10,7 @@ import {
   AlertCircle
 } from "lucide-react"
 import { ProductWithDetailedEnrollments } from "@/lib/database.types"
+import { formatYieldNumber, formatYieldPercent, isAreaYieldProduct } from "@/lib/yieldProduct"
 
 interface TriggerConfigurationProps {
   product: ProductWithDetailedEnrollments
@@ -25,6 +26,21 @@ export function TriggerConfiguration({ product }: TriggerConfigurationProps) {
 
   // Helper function to format triggers display
   const formatTriggers = (triggers: any) => {
+    if (isAreaYieldProduct(product)) {
+      const contract = triggers?.contract || {}
+      return (
+        <div className="grid gap-3 text-sm md:grid-cols-2">
+          <p><span className="text-gray-600">Insurance unit: </span>{contract.unit || "—"}</p>
+          <p><span className="text-gray-600">Coverage: </span>{formatYieldPercent(contract.coverage, 0)}</p>
+          <p><span className="text-gray-600">Reference yield: </span>{formatYieldNumber(contract.referenceYield)}</p>
+          <p><span className="text-gray-600">Trigger yield: </span>{formatYieldNumber(contract.triggerYield)}</p>
+          <p><span className="text-gray-600">Exit yield: </span>{formatYieldNumber(contract.exitYield)}</p>
+          <p><span className="text-gray-600">Yield basis: </span>{contract.yieldBasis || "—"}</p>
+          <p className="md:col-span-2"><span className="text-gray-600">Measurement: </span>{contract.measurementMethod || "—"}</p>
+        </div>
+      )
+    }
+
     if (!triggers) {
       return (
         <div className="text-center py-8 text-gray-500">

@@ -15,6 +15,7 @@ import {
   Plus
 } from "lucide-react"
 import { ProductWithDetailedEnrollments } from "@/lib/database.types"
+import { isAreaYieldProduct } from "@/lib/yieldProduct"
 
 interface EnrollmentManagerProps {
   product: ProductWithDetailedEnrollments
@@ -28,7 +29,9 @@ export function EnrollmentManager({ product }: EnrollmentManagerProps) {
   // Calculate summary metrics
   const totalEnrollments = enrollments.length
 
+  const yieldProduct = isAreaYieldProduct(product)
   const handleAssign = () => {
+    if (yieldProduct) return
     router.push(`/protected/operations-dashboard/products/${product.id}/assign`)
   }
 
@@ -69,9 +72,9 @@ export function EnrollmentManager({ product }: EnrollmentManagerProps) {
       {/* Action Buttons */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <Button onClick={handleAssign} className="bg-green-600 hover:bg-green-700">
+          <Button onClick={handleAssign} className="bg-green-600 hover:bg-green-700" disabled={yieldProduct}>
             <Plus className="h-4 w-4 mr-2" />
-            Assign to Farmers
+            {yieldProduct ? "Enrollment coming later" : "Assign to Farmers"}
           </Button>
           <Button variant="outline" onClick={handleExport}>
             <Download className="h-4 w-4 mr-2" />
@@ -99,11 +102,13 @@ export function EnrollmentManager({ product }: EnrollmentManagerProps) {
             <div className="text-center py-8 text-gray-500">
               <Users className="h-12 w-12 mx-auto mb-4 text-gray-300" />
               <p className="text-lg font-medium">No enrollments yet</p>
-              <p className="text-sm">Start by assigning this product to farmers</p>
-              <Button onClick={handleAssign} className="mt-4 bg-green-600 hover:bg-green-700">
-                <Plus className="h-4 w-4 mr-2" />
-                Assign to Farmers
-              </Button>
+              <p className="text-sm">{yieldProduct ? "Area-yield enrollment is not available yet." : "Start by assigning this product to farmers"}</p>
+              {!yieldProduct && (
+                <Button onClick={handleAssign} className="mt-4 bg-green-600 hover:bg-green-700">
+                  <Plus className="h-4 w-4 mr-2" />
+                  Assign to Farmers
+                </Button>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">

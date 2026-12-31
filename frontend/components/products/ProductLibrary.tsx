@@ -92,9 +92,11 @@ export function ProductLibrary() {
   }
 
   // Navigation handlers
-  const handleCreateProduct = (method: 'manual' | 'insure-smart') => {
+  const handleCreateProduct = (method: 'manual' | 'insure-smart' | 'yield') => {
     if (method === 'manual') {
       router.push('/protected/products')
+    } else if (method === 'yield') {
+      router.push('/protected/yield-insurance')
     } else {
       router.push('/protected/insure-smart')
     }
@@ -151,6 +153,9 @@ export function ProductLibrary() {
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => handleCreateProduct('insure-smart')}>
                 InsureSmart
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleCreateProduct('yield')}>
+                Yield Insurance
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

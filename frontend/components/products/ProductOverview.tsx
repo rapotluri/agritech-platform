@@ -14,6 +14,7 @@ import {
   User
 } from "lucide-react"
 import { ProductWithDetailedEnrollments } from "@/lib/database.types"
+import { formatYieldPercent, isAreaYieldProduct } from "@/lib/yieldProduct"
 
 interface ProductOverviewProps {
   product: ProductWithDetailedEnrollments
@@ -96,7 +97,22 @@ export function ProductOverview({ product }: ProductOverviewProps) {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-3">
-            {product.triggers?.optimizationConfig ? (
+            {isAreaYieldProduct(product) ? (
+              <>
+                <div className="flex justify-between">
+                  <span className="font-medium">Premium per area:</span>
+                  <span>{product.triggers?.contract?.currency || ""} {Number(product.triggers?.premiumCost || 0).toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="font-medium">Premium Rate:</span>
+                  <span>{formatYieldPercent(product.triggers?.premiumRate)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="font-medium">Trigger yield:</span>
+                  <span>{Number(product.triggers?.contract?.triggerYield || 0).toFixed(2)}</span>
+                </div>
+              </>
+            ) : product.triggers?.optimizationConfig ? (
               <>
                 <div className="flex justify-between">
                   <span className="font-medium">Premium Cost:</span>

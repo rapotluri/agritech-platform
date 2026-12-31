@@ -1,0 +1,681 @@
+"use client"
+
+import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useRouter } from "next/navigation"
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts"
+import { toast } from "sonner"
+import apiClient from "@/lib/apiClient"
+import { useCreateProduct } from "@/lib/hooks"
+import { mapYieldToProduct, validateProductData } from "@/lib/productMappers"
+import { formatYieldNumber, formatYieldPercent } from "@/lib/yieldProduct"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { SimpleTooltip } from "@/components/ui/tooltip"
+import {
+  DEFAULT_ASSUMPTIONS,
+  ParsedYieldFile,
+  TermsheetDetails,
+  YieldPortfolio,
+  YieldPriceOption,
+} from "./types"
+
+const STEPS = ["Yield file", "Cover", "Price", "Term sheet"]
+
+const TERM_HELP = {
+  reference: "The normal yield for this area. Coverage is a percentage of this yield.",
+  trigger: "A payout starts when the area average yield falls below this level.",
+  coverage: "The share of the reference yield that is protected. At 80%, a payout starts below 80% of the reference yield.",
+  sumInsured: "The most the policy pays per hectare.",
+  exit: "At or below this yield, the policy pays the full sum insured. Zero means the payout keeps rising until the yield reaches zero.",
+}
+
+export default function YieldInsuranceWizard() {
+  const router = useRouter()
+  const createProduct = useCreateProduct()
+  const [step, setStep] = useState(1)
+  const [parsed, setParsed] = useState<ParsedYieldFile | null>(null)
+  const [crop, setCrop] = useState("")
+  const [season, setSeason] = useState("")
+  const [farmingSystem, setFarmingSystem] = useState("")
+  const [units, setUnits] = useState<string[]>([])
+  const [coverage, setCoverage] = useState(0.8)
+  const [sumInsured, setSumInsured] = useState("500")
+  const [zeroConfirmed, setZeroConfirmed] = useState(false)
+  const [portfolio, setPortfolio] = useState<YieldPortfolio | null>(null)
+  const [selectedUnit, setSelectedUnit] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [details, setDetails] = useState<TermsheetDetails>({
+    productName: "",
+    insurer: "",
+    unitLevel: "Area",
+    salesCutoff: "",
+    coverageStart: "",
+    coverageEnd: "",
+    settlementDate: "",
+    measurementMethod: "Official statistics",
+    fallback: "If the official yield is unavailable, settlement uses the agreed fallback measurement named in the policy.",
+    currency: "USD",
+    areaUnit: "ha",
+    coveredPerils: "Any cause that reduces the area average yield, including drought, flood, pest, and disease.",
+    exclusions: "Losses caused by war, nuclear events, or failure to follow the agreed measurement rules.",
+    notes: "",
+  })
+
+  const scopedRows = useMemo(() => {
+    if (!parsed) return []
+    return parsed.observations.filter((row) =>
+      (!crop || row.crop === crop) &&
+      (!season || row.season === season) &&
+      (!farmingSystem || !row.farming_system || row.farming_system === farmingSystem)
+    )
+  }, [parsed, crop, season, farmingSystem])
+
+  const parentUnit = useMemo(() => {
+    const parents = scopedRows.map((row) => row.parent_unit).filter(Boolean) as string[]
+    if (parents.length) return parents.sort()[0]
+    if (parsed?.catalog.units.includes("Cambodia")) return "Cambodia"
+    return ""
+  }, [parsed, scopedRows])
+
+  const availableUnits = useMemo(() => {
+    return Array.from(new Set(scopedRows.map((row) => row.unit).filter((unit) => unit !== parentUnit))).sort()
+  }, [scopedRows, parentUnit])
+
+  const farmingSystems = useMemo(() => {
+    if (!parsed) return []
+    return Array.from(new Set(
+      parsed.observations
+        .filter((row) => (!crop || row.crop === crop) && (!season || row.season === season))
+        .map((row) => row.farming_system || "All producers")
+    )).sort()
+  }, [parsed, crop, season])
+
+  const yieldBasis = useMemo(() => {
+    const rows = scopedRows.filter((row) => units.includes(row.unit))
+    const planted = rows.length > 0 && rows.every((row) => row.planted_area && row.production != null)
+    return planted ? "planted" : "harvested"
+  }, [scopedRows, units])
+
+  const hasZeroYield = useMemo(() => {
+    return scopedRows.some((row) => units.includes(row.unit) && row.yield === 0)
+  }, [scopedRows, units])
+
+  useEffect(() => {
+    if (farmingSystems.length && !farmingSystems.includes(farmingSystem)) {
+      setFarmingSystem(farmingSystems[0])
+    }
+  }, [farmingSystems, farmingSystem])
+
+  const placeLabel = parentUnit === "Cambodia" || parsed?.observations.some((row) => row.country === "Cambodia")
+    ? "Province"
+    : "Area"
+
+  const selectedOption = useMemo(() => {
+    const unit = portfolio?.units.find((item) => item.unit === selectedUnit)
+    return unit?.options.find((item) => item.coverage === coverage) || unit?.options[0] || null
+  }, [portfolio, selectedUnit, coverage])
+
+  const downloadTemplate = async () => {
+    const response = await apiClient.get("/api/yield-insurance/template", { responseType: "blob" })
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = "yield_history_template.csv"
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const onUpload = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true)
+    try {
+      const body = new FormData()
+      body.append("file", file)
+      const response = await apiClient.post("/api/yield-insurance/parse", body, {
+        headers: { "Content-Type": "multipart/form-data" },
+      })
+      const data = response.data as ParsedYieldFile
+      const nextCrop = data.catalog.crops[0] || ""
+      const nextSeason = data.catalog.seasons[0] || ""
+      const nextSystem = data.catalog.farming_systems[0] || ""
+      setParsed(data)
+      setCrop(nextCrop)
+      setSeason(nextSeason)
+      setFarmingSystem(nextSystem)
+      setUnits([])
+      setZeroConfirmed(false)
+      setPortfolio(null)
+      toast.success("Yield file loaded")
+    } catch (error: any) {
+      toast.error(error?.response?.data?.detail || "Could not read the yield file")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const price = async () => {
+    if (!parsed || !units.length) return
+    setBusy(true)
+    try {
+      const response = await apiClient.post("/api/yield-insurance/price", {
+        observations: parsed.observations,
+        crop,
+        season,
+        farming_system: farmingSystem || null,
+        yield_basis: yieldBasis,
+        units,
+        parent_unit: parentUnit || null,
+        coverage_levels: [0.7, 0.8, 0.9],
+        exit_level: 0,
+        sum_insured: Number(sumInsured) || 0,
+        zero_confirmed: zeroConfirmed,
+        assumptions: DEFAULT_ASSUMPTIONS,
+      })
+      const data = response.data as YieldPortfolio
+      setPortfolio(data)
+      setSelectedUnit(data.units[0]?.unit || "")
+      setDetails((current) => ({
+        ...current,
+        unitLevel: placeLabel,
+        productName: current.productName || `${crop} ${season} yield cover`,
+      }))
+      setStep(3)
+    } catch (error: any) {
+      toast.error(error?.response?.data?.detail || "Pricing failed")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const exportAppendix = async () => {
+    if (!portfolio) return
+    const response = await apiClient.post("/api/yield-insurance/export", { portfolio }, { responseType: "blob" })
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = "yield_calculation_details.xlsx"
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const saveProduct = async (status: "draft" | "live") => {
+    if (!selectedOption || selectedOption.status !== "priced" || !portfolio) {
+      toast.error("Choose a quoted area before saving")
+      return
+    }
+    const productData = mapYieldToProduct({
+      details,
+      crop,
+      season,
+      farmingSystem,
+      unit: selectedUnit,
+      yieldBasis,
+      option: selectedOption,
+      portfolio,
+      status,
+    })
+    const errors = validateProductData(productData)
+    if (errors.length) {
+      toast.error(errors[0])
+      return
+    }
+    try {
+      await createProduct.mutateAsync(productData)
+      router.push("/protected/operations-dashboard/products")
+    } catch {
+      toast.error("Could not save the product")
+    }
+  }
+
+  const fileSummary = parsed
+    ? `${parsed.catalog.crops[0] || "Crop"} yields for ${parsed.catalog.units.filter((unit) => unit !== "Cambodia").length} areas, ${parsed.catalog.year_min} to ${parsed.catalog.year_max}.`
+    : ""
+
+  return (
+    <div className="p-8 space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Yield Insurance</h1>
+        <p className="text-gray-600">Create a yield insurance term sheet.</p>
+      </div>
+      <div className="flex flex-wrap gap-2 text-sm">
+        {STEPS.map((label, index) => (
+          <button
+            key={label}
+            className={`rounded-full px-3 py-1 ${step === index + 1 ? "bg-green-600 text-white" : "bg-gray-100 text-gray-700"}`}
+            onClick={() => index + 1 < step && setStep(index + 1)}
+          >
+            {index + 1}. {label}
+          </button>
+        ))}
+      </div>
+
+      {step === 1 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Upload the yield file</CardTitle>
+            <CardDescription>Use the template, or a Cambodia yield workbook. Each area needs at least 7 years of yields.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap gap-3">
+              <Button variant="outline" onClick={downloadTemplate}>Download template</Button>
+              <Input type="file" accept=".csv,.xlsx,.xls" onChange={(event) => onUpload(event.target.files?.[0])} />
+            </div>
+            {busy && <p className="text-sm text-gray-500">Reading file…</p>}
+            {parsed && (
+              <div className="space-y-3 text-sm">
+                <p>{fileSummary}</p>
+                <Button onClick={() => setStep(2)} className="bg-green-600 hover:bg-green-700">Continue</Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {step === 2 && parsed && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Choose the cover</CardTitle>
+            <CardDescription>Pick the crop, season, {placeLabel.toLowerCase()}, coverage, and sum insured.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-3">
+              <Field label="Crop">
+                <Select value={crop} onValueChange={(value) => { setCrop(value); setUnits([]) }}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{parsed.catalog.crops.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent>
+                </Select>
+              </Field>
+              <Field label="Season">
+                <Select value={season} onValueChange={(value) => { setSeason(value); setUnits([]) }}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{parsed.catalog.seasons.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent>
+                </Select>
+              </Field>
+              {farmingSystems.length > 1 && (
+                <Field label="Farming system">
+                  <Select value={farmingSystem} onValueChange={(value) => { setFarmingSystem(value); setUnits([]) }}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>{farmingSystems.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+              )}
+              <Field label="Coverage" help={TERM_HELP.coverage}>
+                <Select value={String(coverage)} onValueChange={(value) => setCoverage(Number(value))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0.7">70%</SelectItem>
+                    <SelectItem value="0.8">80%</SelectItem>
+                    <SelectItem value="0.9">90%</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label={`Sum insured per ${details.areaUnit}`} help={TERM_HELP.sumInsured}>
+                <Input value={sumInsured} onChange={(event) => setSumInsured(event.target.value)} />
+              </Field>
+            </div>
+            <div>
+              <Label>{placeLabel}</Label>
+              <div className="mt-2 grid max-h-64 gap-2 overflow-auto md:grid-cols-3">
+                {availableUnits.map((unit) => (
+                  <label key={unit} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={units.includes(unit)}
+                      onCheckedChange={(checked) =>
+                        setUnits((current) => checked ? [...current, unit] : current.filter((item) => item !== unit))
+                      }
+                    />
+                    {unit}
+                  </label>
+                ))}
+              </div>
+            </div>
+            {hasZeroYield && (
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox checked={zeroConfirmed} onCheckedChange={(checked) => setZeroConfirmed(Boolean(checked))} />
+                Some years have a zero yield. Count those years as a total crop loss.
+              </label>
+            )}
+            <div className="flex gap-3">
+              <Button variant="outline" onClick={() => setStep(1)}>Back</Button>
+              <Button className="bg-green-600 hover:bg-green-700" disabled={!units.length || busy || !(Number(sumInsured) > 0)} onClick={price}>
+                {busy ? "Calculating…" : "See the price"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {step === 3 && portfolio && (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Price</CardTitle>
+              <CardDescription>Choose {placeLabel === "Area" ? "an area" : "a province"} to continue. Other coverage levels are shown for comparison.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="overflow-auto">
+                <table className="min-w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-gray-500">
+                      <th className="py-2 pr-4">{placeLabel}</th>
+                      <th className="py-2 pr-4">Status</th>
+                      <th className="py-2 pr-4">70%</th>
+                      <th className="py-2 pr-4">80%</th>
+                      <th className="py-2 pr-4">90%</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {portfolio.units.map((unit) => {
+                      const chosen = unit.options.find((item) => item.coverage === coverage)
+                      return (
+                        <tr key={unit.unit} className="border-t">
+                          <td className="py-2 pr-4">
+                            <button className="font-medium text-green-700" onClick={() => setSelectedUnit(unit.unit)}>
+                              {unit.unit}
+                            </button>
+                          </td>
+                          <td className="py-2 pr-4">{chosen?.status === "priced" ? "Quoted" : "Cannot quote"}</td>
+                          {[0.7, 0.8, 0.9].map((level) => {
+                            const option = unit.options.find((item) => item.coverage === level)
+                            return (
+                              <td key={level} className="py-2 pr-4">
+                                {option?.status === "priced" ? (
+                                  <button onClick={() => { setSelectedUnit(unit.unit); setCoverage(level) }}>
+                                    {details.currency} {formatYieldNumber(option.premium_per_area)}
+                                  </button>
+                                ) : "—"}
+                              </td>
+                            )
+                          })}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <Button variant="outline" onClick={exportAppendix}>Download calculation details</Button>
+            </CardContent>
+          </Card>
+
+          {selectedOption && (
+            <ResultPanel
+              unit={selectedUnit}
+              placeLabel={placeLabel}
+              option={selectedOption}
+              currency={details.currency}
+              areaUnit={details.areaUnit}
+            />
+          )}
+
+          <div className="flex gap-3">
+            <Button variant="outline" onClick={() => setStep(2)}>Back</Button>
+            <Button
+              className="bg-green-600 hover:bg-green-700"
+              disabled={!selectedOption || selectedOption.status !== "priced"}
+              onClick={() => setStep(4)}
+            >
+              Continue to term sheet
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {step === 4 && selectedOption && portfolio && (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Term sheet details</CardTitle>
+              <CardDescription>Add the insurer and the dates. The cover terms are filled in from the quote.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              <Field label="Product name"><Input value={details.productName} onChange={(event) => setDetails({ ...details, productName: event.target.value })} /></Field>
+              <Field label="Insurer"><Input value={details.insurer} onChange={(event) => setDetails({ ...details, insurer: event.target.value })} /></Field>
+              <Field label="Sales cut-off"><Input type="date" value={details.salesCutoff} onChange={(event) => setDetails({ ...details, salesCutoff: event.target.value })} /></Field>
+              <Field label="Coverage start"><Input type="date" value={details.coverageStart} onChange={(event) => setDetails({ ...details, coverageStart: event.target.value })} /></Field>
+              <Field label="Coverage end"><Input type="date" value={details.coverageEnd} onChange={(event) => setDetails({ ...details, coverageEnd: event.target.value })} /></Field>
+              <Field label="Expected settlement"><Input type="date" value={details.settlementDate} onChange={(event) => setDetails({ ...details, settlementDate: event.target.value })} /></Field>
+            </CardContent>
+          </Card>
+
+          <TermSheetPreview
+            details={details}
+            crop={crop}
+            season={season}
+            unit={selectedUnit}
+            placeLabel={placeLabel}
+            option={selectedOption}
+          />
+
+          <div className="flex flex-wrap gap-3">
+            <Button variant="outline" onClick={() => setStep(3)}>Back</Button>
+            <Button variant="outline" onClick={() => downloadPdf(details.productName)}>Download PDF</Button>
+            <Button variant="outline" onClick={() => window.print()}>Print</Button>
+            <Button variant="outline" onClick={() => saveProduct("draft")}>Save as draft</Button>
+            <Button className="bg-green-600 hover:bg-green-700" onClick={() => saveProduct("live")}>Save product</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Field({ label, help, children }: { label: string; help?: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-1">
+        <Label>{label}</Label>
+        {help && <HelpTip text={help} />}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function HelpTip({ text }: { text: string }) {
+  return (
+    <SimpleTooltip content={text}>
+      <button type="button" className="inline-flex h-4 w-4 items-center justify-center rounded-full border text-[10px] text-gray-500" aria-label={text}>
+        ?
+      </button>
+    </SimpleTooltip>
+  )
+}
+
+function historyNote(option: YieldPriceOption): string | null {
+  if (option.status !== "priced") return "Cannot quote, not enough yield history."
+  if (option.minimum_rate_binding) return "This price uses the minimum rate because the yield history is limited."
+  if (option.indicative || option.tier === "caution") return "This price is based on a limited yield history."
+  return null
+}
+
+function ResultPanel({
+  unit,
+  placeLabel,
+  option,
+  currency,
+  areaUnit,
+}: {
+  unit: string
+  placeLabel: string
+  option: YieldPriceOption
+  currency: string
+  areaUnit: string
+}) {
+  const note = historyNote(option)
+  if (option.status !== "priced") {
+    return (
+      <Card>
+        <CardContent className="py-6 text-sm text-amber-800">{note}</CardContent>
+      </Card>
+    )
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{unit}</CardTitle>
+        <CardDescription>
+          {placeLabel} quote at {formatYieldPercent(option.coverage, 0)} coverage
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-3 md:grid-cols-3 text-sm">
+          <Metric label={`Premium per ${areaUnit}`} value={`${currency} ${formatYieldNumber(option.premium_per_area)}`} />
+          <Metric label="Reference yield" value={formatYieldNumber(option.reference_yield)} help={TERM_HELP.reference} />
+          <Metric label="Trigger yield" value={formatYieldNumber(option.trigger_yield)} help={TERM_HELP.trigger} />
+        </div>
+        {note && <p className="text-sm text-amber-700">{note}</p>}
+        <div className="h-64">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={option.yearly || []}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="year" />
+              <YAxis />
+              <Tooltip />
+              <Line type="monotone" dataKey="adjusted_yield" name="Yield" stroke="#15803d" dot={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function Metric({ label, value, help }: { label: string; value: string; help?: string }) {
+  return (
+    <div className="rounded-lg border p-3">
+      <div className="flex items-center gap-1 text-gray-500">
+        <span>{label}</span>
+        {help && <HelpTip text={help} />}
+      </div>
+      <p className="font-semibold text-gray-900">{value}</p>
+    </div>
+  )
+}
+
+function TermSheetPreview({
+  details,
+  crop,
+  season,
+  unit,
+  placeLabel,
+  option,
+}: {
+  details: TermsheetDetails
+  crop: string
+  season: string
+  unit: string
+  placeLabel: string
+  option: YieldPriceOption
+}) {
+  const payoutRows = [1, 0.75, 0.5, 0.25, 0].map((fraction) => {
+    const trigger = option.trigger_yield || 0
+    const exitYield = option.exit_yield || 0
+    const actual = exitYield + (trigger - exitYield) * fraction
+    const loss = trigger === exitYield ? 0 : Math.min(1, Math.max(0, (trigger - actual) / (trigger - exitYield)))
+    return { actual, loss, payout: loss * (option.sum_insured || 0) }
+  })
+  const note = historyNote(option)
+
+  return (
+    <div id="yield-term-sheet" className="mx-auto max-w-4xl rounded-lg border bg-white p-8">
+      <div className="mb-6 text-center">
+        <h2 className="text-3xl font-bold">AREA YIELD INSURANCE</h2>
+        <p className="text-xl text-gray-700">TERM SHEET</p>
+        {note && option.status === "priced" && <p className="mt-2 text-amber-700">{note}</p>}
+      </div>
+      <div className="grid gap-6 md:grid-cols-2 text-sm">
+        <Info label="Product" value={details.productName} />
+        <Info label="Insurer" value={details.insurer || "To be confirmed"} />
+        <Info label="Crop and season" value={`${crop}, ${season}`} />
+        <Info label={placeLabel} value={unit} />
+        <Info label="Sales cut-off" value={details.salesCutoff || "To be confirmed"} />
+        <Info label="Coverage period" value={`${details.coverageStart || "—"} to ${details.coverageEnd || "—"}`} />
+        <Info label="Expected settlement" value={details.settlementDate || "After the official yield is published"} />
+        <Info label="Coverage" value={formatYieldPercent(option.coverage, 0)} help={TERM_HELP.coverage} />
+        <Info label="Reference yield" value={formatYieldNumber(option.reference_yield)} help={TERM_HELP.reference} />
+        <Info label="Trigger yield" value={formatYieldNumber(option.trigger_yield)} help={TERM_HELP.trigger} />
+        <Info label="Exit yield" value={formatYieldNumber(option.exit_yield)} help={TERM_HELP.exit} />
+        <Info label="Sum insured" value={`${details.currency} ${formatYieldNumber(option.sum_insured)} per ${details.areaUnit}`} help={TERM_HELP.sumInsured} />
+        <Info label="Premium rate" value={formatYieldPercent(option.gross_premium_rate)} />
+        <Info label="Premium" value={`${details.currency} ${formatYieldNumber(option.premium_per_area)} per ${details.areaUnit}`} />
+      </div>
+      <div className="mt-6 text-sm">
+        <h3 className="mb-2 font-semibold">Payout</h3>
+        <p>
+          If the measured area yield is at or above the trigger yield, the payout is zero. If it is at or below the exit yield, the full sum insured is paid.
+          Between those levels the payout rises as the yield falls.
+        </p>
+        <table className="mt-3 min-w-full">
+          <thead>
+            <tr className="text-left text-gray-500">
+              <th className="py-1">Actual yield</th>
+              <th className="py-1">Payout rate</th>
+              <th className="py-1">Payout</th>
+            </tr>
+          </thead>
+          <tbody>
+            {payoutRows.map((row) => (
+              <tr key={row.actual} className="border-t">
+                <td className="py-1">{formatYieldNumber(row.actual)}</td>
+                <td className="py-1">{formatYieldPercent(row.loss)}</td>
+                <td className="py-1">{details.currency} {formatYieldNumber(row.payout)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-6 space-y-2 text-sm">
+        <p><span className="font-semibold">Covered perils. </span>{details.coveredPerils}</p>
+        <p><span className="font-semibold">Exclusions. </span>{details.exclusions}</p>
+        <p><span className="font-semibold">Missing data. </span>{details.fallback}</p>
+        <p><span className="font-semibold">Basis risk. </span>Every insured farmer in the area receives the same payout rate. A farm can lose yield while the area average stays above the trigger yield, and the reverse can also happen.</p>
+      </div>
+    </div>
+  )
+}
+
+function Info({ label, value, help }: { label: string; value: string; help?: string }) {
+  return (
+    <div className="flex justify-between gap-4 border-b py-1">
+      <span className="flex items-center gap-1 text-gray-600">
+        {label}
+        {help && <HelpTip text={help} />}
+      </span>
+      <span className="text-right font-medium">{value}</span>
+    </div>
+  )
+}
+
+function downloadPdf(productName: string) {
+  const element = document.getElementById("yield-term-sheet")
+  if (!element) return
+  const options = {
+    margin: 0.6,
+    filename: `${(productName || "yield_product").replace(/\s+/g, "_")}_term_sheet.pdf`,
+    image: { type: "jpeg", quality: 0.98 },
+    html2canvas: { scale: 2 },
+    jsPDF: { unit: "in", format: "a4", orientation: "portrait" },
+  }
+  // @ts-expect-error html2pdf.js has no bundled types
+  import("html2pdf.js").then((module) => {
+    module.default().set(options).from(element).save()
+  })
+}

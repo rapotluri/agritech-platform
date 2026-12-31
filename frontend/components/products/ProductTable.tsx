@@ -320,9 +320,14 @@ export function ProductTable({
                         <Copy className="mr-2 h-4 w-4" />
                         Duplicate
                       </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => onAssign?.(product.id)}>
+                      <DropdownMenuItem
+                        disabled={product.triggers?.productType === "area_yield" || product.data_type?.includes("yield")}
+                        onClick={() => onAssign?.(product.id)}
+                      >
                         <Users className="mr-2 h-4 w-4" />
-                        Assign to Farmers
+                        {product.triggers?.productType === "area_yield" || product.data_type?.includes("yield")
+                          ? "Enrollment coming later"
+                          : "Assign to Farmers"}
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <AlertDialog>

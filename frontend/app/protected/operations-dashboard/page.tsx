@@ -9,6 +9,7 @@ import {
   ShieldCheckIcon, 
   CloudIcon, 
   ChartBarIcon,
+  ScaleIcon,
   PlusIcon,
   DocumentTextIcon,
   ExclamationTriangleIcon
@@ -135,6 +136,19 @@ export default function OperationsDashboardPage() {
             <h3 className="ml-3 text-lg font-semibold text-gray-900">InsureSmart</h3>
           </div>
           <p className="text-gray-600">Use AI-powered product optimization</p>
+        </Link>
+
+        <Link 
+          href="/protected/yield-insurance"
+          className="group block p-6 bg-white rounded-lg border border-gray-200 hover:border-green-300 hover:shadow-md transition-all duration-200"
+        >
+          <div className="flex items-center mb-4">
+            <div className="p-2 bg-emerald-100 rounded-lg group-hover:bg-emerald-200 transition-colors">
+              <ScaleIcon className="h-6 w-6 text-emerald-600" />
+            </div>
+            <h3 className="ml-3 text-lg font-semibold text-gray-900">Yield Insurance</h3>
+          </div>
+          <p className="text-gray-600">Price area-yield cover and prepare a term sheet</p>
         </Link>
 
         <Link 

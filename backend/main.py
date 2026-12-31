@@ -11,6 +11,7 @@ from api.premium import router as premium_router
 from dotenv import load_dotenv
 from api.insure_smart import router as insure_smart_router
 from api.claims import router as claims_router
+from api.yield_insurance import router as yield_insurance_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -45,6 +46,7 @@ app.include_router(task_router)
 app.include_router(premium_router)
 app.include_router(insure_smart_router)
 app.include_router(claims_router)
+app.include_router(yield_insurance_router)
 
 @app.get("/")
 async def root():
